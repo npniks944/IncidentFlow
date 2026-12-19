@@ -4,16 +4,17 @@ import Engineer from '../models/Engineer.js';
 import Counter from '../models/Counter.js';
 import { calculateSlaDeadline } from '../utils/slaHelper.js';
 
-const ACKNOWLEDGED_STATUSES = new Set([
-  'Acknowledged',
-  'Investigating',
-  'Identified',
-  'Monitoring',
-  'Resolved',
-  'Closed',
-]);
+const ACKNOWLEDGED_STATUSES = new Set(['Acknowledged', 'Investigating', 'Resolved']);
+const RESOLVED_STATUSES = new Set(['Resolved']);
 
-const RESOLVED_STATUSES = new Set(['Resolved', 'Closed']);
+export const ALLOWED_TRANSITIONS = {
+  Open: ['Acknowledged'],
+  Acknowledged: ['Investigating'],
+  Investigating: ['Resolved'],
+  Resolved: [],
+};
+
+const ALLOWED_SORT_FIELDS = new Set(['createdAt', 'slaDeadline', 'severity', 'status', 'incidentId']);
 
 const createHttpError = (statusCode, message) => {
   const err = new Error(message);
@@ -25,6 +26,11 @@ const MAX_TIMELINE_ENTRIES = 100;
 
 const capTimeline = (timeline) =>
   Array.isArray(timeline) ? timeline.slice(-MAX_TIMELINE_ENTRIES) : [];
+
+export const isValidTransition = (from, to) => {
+  if (from === to) return true;
+  return (ALLOWED_TRANSITIONS[from] || []).includes(to);
+};
 
 /**
  * Atomically generates the next sequential Incident ID (e.g. INC-1001).
@@ -69,7 +75,7 @@ export const listIncidents = async (query = {}) => {
 
   if (slaBreached === 'true') {
     filter.slaDeadline = { $lt: new Date() };
-    filter.status = { $nin: ['Resolved', 'Closed'] };
+    filter.status = { $ne: 'Resolved' };
   }
 
   if (search) {
@@ -84,12 +90,13 @@ export const listIncidents = async (query = {}) => {
 
   const pageNum = Math.max(1, Number.parseInt(page, 10) || 1);
   const limitNum = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20));
+  const safeSortBy = ALLOWED_SORT_FIELDS.has(sortBy) ? sortBy : 'createdAt';
   const sortOrder = order === 'asc' ? 1 : -1;
 
   const [items, total] = await Promise.all([
     Incident.find(filter)
       .populate('assignedEngineer', 'name email department role activeStatus')
-      .sort({ [sortBy]: sortOrder })
+      .sort({ [safeSortBy]: sortOrder })
       .skip((pageNum - 1) * limitNum)
       .limit(limitNum)
       .lean(),
@@ -121,7 +128,7 @@ export const createIncident = async (payload) => {
     title,
     description,
     affectedService,
-    severity = 'SEV3',
+    severity = 'Medium',
     assignedEngineer = null,
     performedBy = 'System',
   } = payload;
@@ -177,16 +184,6 @@ export const createIncident = async (payload) => {
   return incident;
 };
 
-const isValidTransition = (from, to) => {
-  if (from === 'Closed') return to === 'Closed';
-  if (from === 'Resolved') return to === 'Resolved' || to === 'Closed';
-  return true;
-};
-
-/**
- * Computes the $set field changes and new timeline entries for an update
- * payload against the current incident state. Returns { $set, timelineEntries }.
- */
 const computeIncidentChanges = (incident, payload, engineerDoc = null) => {
   const $set = {};
   const timelineEntries = [];
@@ -256,7 +253,10 @@ const computeIncidentChanges = (incident, payload, engineerDoc = null) => {
 
   if (payload.status !== undefined && payload.status !== incident.status) {
     if (!isValidTransition(incident.status, payload.status)) {
-      throw createHttpError(400, `Illegal status transition from ${incident.status} to ${payload.status}`);
+      throw createHttpError(
+        400,
+        `Invalid status transition from ${incident.status} to ${payload.status}`
+      );
     }
     $set.status = payload.status;
 
@@ -265,8 +265,6 @@ const computeIncidentChanges = (incident, payload, engineerDoc = null) => {
     }
     if (RESOLVED_STATUSES.has(payload.status) && !incident.resolvedAt) {
       $set.resolvedAt = now;
-    } else if (!RESOLVED_STATUSES.has(payload.status) && incident.resolvedAt) {
-      $set.resolvedAt = null;
     }
 
     timelineEntries.push({
@@ -294,7 +292,11 @@ export const updateIncident = async (identifier, payload) => {
   }
 
   let engineerDoc = null;
-  if (payload.assignedEngineer !== undefined && payload.assignedEngineer !== null && payload.assignedEngineer !== '') {
+  if (
+    payload.assignedEngineer !== undefined &&
+    payload.assignedEngineer !== null &&
+    payload.assignedEngineer !== ''
+  ) {
     engineerDoc = await Engineer.findOne({
       _id: payload.assignedEngineer,
       deleted: { $ne: true },
@@ -341,7 +343,29 @@ export const updateIncident = async (identifier, payload) => {
   return result;
 };
 
-export const addTimelineNote = async (identifier, { description, performedBy = 'Engineer', performedById = null }) => {
+export const updateIncidentStatus = async (identifier, payload) => {
+  const { status, resolutionNotes, performedBy, versionNumber } = payload;
+  return updateIncident(identifier, {
+    status,
+    ...(resolutionNotes !== undefined ? { resolutionNotes } : {}),
+    performedBy,
+    versionNumber,
+  });
+};
+
+export const assignIncidentEngineer = async (identifier, payload) => {
+  const { assignedEngineer, performedBy, versionNumber } = payload;
+  return updateIncident(identifier, {
+    assignedEngineer,
+    performedBy,
+    versionNumber,
+  });
+};
+
+export const addTimelineNote = async (
+  identifier,
+  { description, performedBy = 'Engineer', performedById = null }
+) => {
   const incident = await findIncidentByIdentifier(identifier);
   if (!incident) {
     throw createHttpError(404, `Incident '${identifier}' not found`);
@@ -391,12 +415,13 @@ export const deleteIncident = async (identifier) => {
 
 export const computeAnalyticsFromIncidents = (incidents, now = new Date()) => {
   const total = incidents.length;
-  const bySeverity = { SEV1: 0, SEV2: 0, SEV3: 0, SEV4: 0 };
-  const byStatus = {};
+  const bySeverity = { Critical: 0, High: 0, Medium: 0, Low: 0 };
+  const byStatus = { Open: 0, Acknowledged: 0, Investigating: 0, Resolved: 0 };
 
-  let openCount = 0;
-  let resolvedCount = 0;
-  let slaBreachedActive = 0;
+  let activeIncidents = 0;
+  let resolvedIncidents = 0;
+  let criticalIncidents = 0;
+  let slaBreaches = 0;
   let slaMetResolved = 0;
 
   let ackDurationSumMs = 0;
@@ -408,18 +433,25 @@ export const computeAnalyticsFromIncidents = (incidents, now = new Date()) => {
     if (bySeverity[inc.severity] !== undefined) {
       bySeverity[inc.severity] += 1;
     }
+    if (inc.severity === 'Critical') {
+      criticalIncidents += 1;
+    }
     byStatus[inc.status] = (byStatus[inc.status] || 0) + 1;
 
     const isResolved = RESOLVED_STATUSES.has(inc.status);
     if (isResolved) {
-      resolvedCount += 1;
-      if (inc.resolvedAt && inc.slaDeadline && new Date(inc.resolvedAt) <= new Date(inc.slaDeadline)) {
-        slaMetResolved += 1;
+      resolvedIncidents += 1;
+      if (inc.resolvedAt && inc.slaDeadline) {
+        if (new Date(inc.resolvedAt) <= new Date(inc.slaDeadline)) {
+          slaMetResolved += 1;
+        } else {
+          slaBreaches += 1;
+        }
       }
     } else {
-      openCount += 1;
+      activeIncidents += 1;
       if (inc.slaDeadline && new Date(inc.slaDeadline) < now) {
-        slaBreachedActive += 1;
+        slaBreaches += 1;
       }
     }
 
@@ -436,14 +468,20 @@ export const computeAnalyticsFromIncidents = (incidents, now = new Date()) => {
 
   const mttaMinutes = ackCount > 0 ? Math.round(ackDurationSumMs / ackCount / 60000) : 0;
   const mttrMinutes = resolveCount > 0 ? Math.round(resolveDurationSumMs / resolveCount / 60000) : 0;
+  const resolutionPercentage =
+    total > 0 ? Number(((resolvedIncidents / total) * 100).toFixed(1)) : 0;
   const slaComplianceRate =
-    resolvedCount > 0 ? Number(((slaMetResolved / resolvedCount) * 100).toFixed(1)) : 100;
+    resolvedIncidents > 0 ? Number(((slaMetResolved / resolvedIncidents) * 100).toFixed(1)) : 100;
 
   return {
     totalIncidents: total,
-    openIncidents: openCount,
-    resolvedIncidents: resolvedCount,
-    slaBreachedActive,
+    activeIncidents,
+    openIncidents: activeIncidents,
+    resolvedIncidents,
+    criticalIncidents,
+    slaBreaches,
+    slaBreachedActive: slaBreaches,
+    resolutionPercentage,
     slaComplianceRate,
     mttaMinutes,
     mttrMinutes,
@@ -452,9 +490,54 @@ export const computeAnalyticsFromIncidents = (incidents, now = new Date()) => {
   };
 };
 
+export const computeDailyTrends = (incidents, days = 14, now = new Date()) => {
+  const safeDays = Math.min(90, Math.max(1, Number.parseInt(days, 10) || 14));
+  const buckets = new Map();
+
+  for (let i = safeDays - 1; i >= 0; i -= 1) {
+    const d = new Date(now);
+    d.setUTCHours(0, 0, 0, 0);
+    d.setUTCDate(d.getUTCDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    buckets.set(key, { date: key, created: 0, resolved: 0, breached: 0 });
+  }
+
+  for (const inc of incidents) {
+    if (inc.createdAt) {
+      const createdKey = new Date(inc.createdAt).toISOString().slice(0, 10);
+      if (buckets.has(createdKey)) {
+        buckets.get(createdKey).created += 1;
+        const isResolved = RESOLVED_STATUSES.has(inc.status);
+        const breached =
+          inc.slaDeadline &&
+          ((isResolved && inc.resolvedAt && new Date(inc.resolvedAt) > new Date(inc.slaDeadline)) ||
+            (!isResolved && new Date(inc.slaDeadline) < now));
+        if (breached) {
+          buckets.get(createdKey).breached += 1;
+        }
+      }
+    }
+    if (inc.resolvedAt) {
+      const resolvedKey = new Date(inc.resolvedAt).toISOString().slice(0, 10);
+      if (buckets.has(resolvedKey)) {
+        buckets.get(resolvedKey).resolved += 1;
+      }
+    }
+  }
+
+  return Array.from(buckets.values());
+};
+
 export const getIncidentAnalytics = async () => {
   const incidents = await Incident.find({ deleted: { $ne: true } })
     .select('severity status slaDeadline createdAt acknowledgedAt resolvedAt')
     .lean();
   return computeAnalyticsFromIncidents(incidents);
+};
+
+export const getIncidentTrends = async (days = 14) => {
+  const incidents = await Incident.find({ deleted: { $ne: true } })
+    .select('status slaDeadline createdAt resolvedAt')
+    .lean();
+  return computeDailyTrends(incidents, days);
 };

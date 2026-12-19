@@ -1,14 +1,5 @@
-const SEVERITIES = ['', 'SEV1', 'SEV2', 'SEV3', 'SEV4'];
-const STATUSES = [
-  '',
-  'Open',
-  'Acknowledged',
-  'Investigating',
-  'Identified',
-  'Monitoring',
-  'Resolved',
-  'Closed',
-];
+const SEVERITIES = ['', 'Critical', 'High', 'Medium', 'Low'];
+const STATUSES = ['', 'Open', 'Acknowledged', 'Investigating', 'Resolved'];
 
 export default function IncidentFilters({ filters, onChange, onOpenReport }) {
   return (

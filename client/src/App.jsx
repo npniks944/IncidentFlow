@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   checkHealth,
   fetchAnalytics,
+  fetchAnalyticsTrends,
   fetchEngineers,
   fetchIncidents,
 } from './services/api';
@@ -20,6 +21,7 @@ export default function App() {
   const [incidents, setIncidents] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [analytics, setAnalytics] = useState(null);
+  const [trends, setTrends] = useState([]);
   const [engineers, setEngineers] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -39,16 +41,18 @@ export default function App() {
     setLoading(true);
     setBackendError('');
     try {
-      const [healthRes, incidentsRes, analyticsRes, engineersRes] = await Promise.all([
+      const [healthRes, incidentsRes, analyticsRes, trendsRes, engineersRes] = await Promise.all([
         checkHealth(),
         fetchIncidents(filters),
         fetchAnalytics(),
+        fetchAnalyticsTrends(14),
         fetchEngineers(),
       ]);
       setHealth(healthRes);
       setIncidents(incidentsRes.items || []);
       setPagination(incidentsRes.pagination || { page: 1, totalPages: 1, total: 0 });
       setAnalytics(analyticsRes);
+      setTrends(trendsRes || []);
       setEngineers(engineersRes || []);
     } catch (err) {
       setBackendError(err.message || 'Unable to connect to IncidentFlow API');
@@ -126,7 +130,7 @@ export default function App() {
 
         {activeTab === 'incidents' ? (
           <>
-            <AnalyticsSummary analytics={analytics} />
+            <AnalyticsSummary analytics={analytics} trends={trends} />
             <IncidentFilters
               filters={filters}
               onChange={setFilters}

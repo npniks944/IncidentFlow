@@ -46,6 +46,18 @@ export const updateIncident = (id, payload) =>
     body: JSON.stringify(payload),
   });
 
+export const updateIncidentStatus = (id, payload) =>
+  request(`/incidents/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+
+export const assignIncidentEngineer = (id, payload) =>
+  request(`/incidents/${encodeURIComponent(id)}/assign`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+
 export const addIncidentNote = (id, payload) =>
   request(`/incidents/${encodeURIComponent(id)}/notes`, {
     method: 'POST',
@@ -57,7 +69,10 @@ export const deleteIncident = (id) =>
     method: 'DELETE',
   });
 
-export const fetchAnalytics = () => request('/incidents/analytics');
+export const fetchAnalytics = () => request('/analytics/overview');
+
+export const fetchAnalyticsTrends = (days = 14) =>
+  request(`/analytics/trends?days=${encodeURIComponent(days)}`);
 
 export const fetchEngineers = (params = {}) => {
   const searchParams = new URLSearchParams();

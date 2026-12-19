@@ -1,16 +1,13 @@
 import { useState } from 'react';
 import { addIncidentNote, deleteIncident, fetchIncidentById, updateIncident } from '../services/api';
 
-const SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
-const STATUSES = [
-  'Open',
-  'Acknowledged',
-  'Investigating',
-  'Identified',
-  'Monitoring',
-  'Resolved',
-  'Closed',
-];
+const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
+const ALLOWED_NEXT_STATUS = {
+  Open: ['Open', 'Acknowledged'],
+  Acknowledged: ['Acknowledged', 'Investigating'],
+  Investigating: ['Investigating', 'Resolved'],
+  Resolved: ['Resolved'],
+};
 
 export default function IncidentDetailModal({
   incident,
@@ -167,7 +164,7 @@ export default function IncidentDetailModal({
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
                   >
-                    {STATUSES.map((st) => (
+                    {(ALLOWED_NEXT_STATUS[incident.status] || [incident.status]).map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>

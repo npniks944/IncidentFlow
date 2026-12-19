@@ -36,6 +36,24 @@ export const updateIncident = async (req, res, next) => {
   }
 };
 
+export const updateIncidentStatus = async (req, res, next) => {
+  try {
+    const incident = await incidentService.updateIncidentStatus(req.params.id, req.body);
+    res.status(200).json(incident);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const assignIncidentEngineer = async (req, res, next) => {
+  try {
+    const incident = await incidentService.assignIncidentEngineer(req.params.id, req.body);
+    res.status(200).json(incident);
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const addIncidentNote = async (req, res, next) => {
   try {
     const incident = await incidentService.addTimelineNote(req.params.id, req.body);

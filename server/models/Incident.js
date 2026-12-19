@@ -76,13 +76,13 @@ const incidentSchema = new mongoose.Schema(
     severity: {
       type: String,
       required: [true, 'Severity is required'],
-      enum: ['SEV1', 'SEV2', 'SEV3', 'SEV4'],
-      default: 'SEV3',
+      enum: ['Critical', 'High', 'Medium', 'Low'],
+      default: 'Medium',
     },
     status: {
       type: String,
       required: [true, 'Status is required'],
-      enum: ['Open', 'Acknowledged', 'Investigating', 'Identified', 'Monitoring', 'Resolved', 'Closed'],
+      enum: ['Open', 'Acknowledged', 'Investigating', 'Resolved'],
       default: 'Open',
     },
     assignedEngineer: {

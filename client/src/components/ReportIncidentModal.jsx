@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { createIncident } from '../services/api';
 
-const SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
+const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
 
 export default function ReportIncidentModal({ engineers, onClose, onCreated }) {
   const [title, setTitle] = useState('');
   const [affectedService, setAffectedService] = useState('');
-  const [severity, setSeverity] = useState('SEV2');
+  const [severity, setSeverity] = useState('High');
   const [assignedEngineer, setAssignedEngineer] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);

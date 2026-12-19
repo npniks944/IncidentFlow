@@ -1,17 +1,17 @@
 /**
- * Severity-based SLA resolution targets in hours.
+ * Severity-based SLA resolution targets in minutes.
  */
-export const SLA_HOURS_BY_SEVERITY = {
-  SEV1: 1,
-  SEV2: 4,
-  SEV3: 24,
-  SEV4: 72,
+export const SLA_MINUTES_BY_SEVERITY = {
+  Critical: 30,
+  High: 120,
+  Medium: 480,
+  Low: 1440,
 };
 
 /**
  * Calculates an SLA deadline Date from a given start timestamp and severity.
  */
 export const calculateSlaDeadline = (severity, startTime = new Date()) => {
-  const hours = SLA_HOURS_BY_SEVERITY[severity] ?? SLA_HOURS_BY_SEVERITY.SEV3;
-  return new Date(startTime.getTime() + hours * 60 * 60 * 1000);
+  const minutes = SLA_MINUTES_BY_SEVERITY[severity] ?? SLA_MINUTES_BY_SEVERITY.Medium;
+  return new Date(startTime.getTime() + minutes * 60 * 1000);
 };
