@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeAnalyticsFromIncidents,
   computeDailyTrends,
+  computeIncidentChanges,
   isValidTransition,
 } from '../services/incidentService.js';
 import {
@@ -153,4 +154,21 @@ test('computeDailyTrends aggregates created, resolved, and breached counts per d
   assert.equal(trends.length, 3);
   assert.deepEqual(trends[1], { date: '2026-01-04', created: 1, resolved: 1, breached: 1 });
   assert.deepEqual(trends[2], { date: '2026-01-05', created: 1, resolved: 0, breached: 0 });
+});
+
+test('computeIncidentChanges rejects resolving an incident without resolutionNotes', () => {
+  const incident = {
+    title: 'API outage',
+    description: '500 errors',
+    affectedService: 'api-gateway',
+    severity: 'Critical',
+    status: 'Investigating',
+    resolutionNotes: '',
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  };
+
+  assert.throws(
+    () => computeIncidentChanges(incident, { status: 'Resolved' }),
+    /Resolution notes are required/
+  );
 });

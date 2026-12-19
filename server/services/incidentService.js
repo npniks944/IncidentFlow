@@ -184,7 +184,7 @@ export const createIncident = async (payload) => {
   return incident;
 };
 
-const computeIncidentChanges = (incident, payload, engineerDoc = null) => {
+export const computeIncidentChanges = (incident, payload, engineerDoc = null) => {
   const $set = {};
   const timelineEntries = [];
   const now = new Date();
@@ -258,6 +258,15 @@ const computeIncidentChanges = (incident, payload, engineerDoc = null) => {
         `Invalid status transition from ${incident.status} to ${payload.status}`
       );
     }
+
+    if (payload.status === 'Resolved') {
+      const effectiveNotes =
+        $set.resolutionNotes !== undefined ? $set.resolutionNotes : incident.resolutionNotes;
+      if (!effectiveNotes || !effectiveNotes.trim()) {
+        throw createHttpError(400, 'Resolution notes are required when resolving an incident');
+      }
+    }
+
     $set.status = payload.status;
 
     if (ACKNOWLEDGED_STATUSES.has(payload.status) && !incident.acknowledgedAt) {

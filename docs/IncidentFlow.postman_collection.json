@@ -1,0 +1,253 @@
+{
+  "info": {
+    "name": "IncidentFlow Phase 2 API Verification",
+    "description": "Covers all 11 REST endpoints and negative/concurrency verification scenarios.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api" },
+    { "key": "incidentId", "value": "INC-1001" },
+    { "key": "versionNumber", "value": "1" },
+    { "key": "engineerId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Health Check (GET /api/health)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "2. Retrieve Engineers (GET /api/engineers)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const data = pm.response.json();",
+              "if (Array.isArray(data) && data.length > 0) {",
+              "  pm.collectionVariables.set('engineerId', data[0]._id);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/engineers"
+      }
+    },
+    {
+      "name": "3. Create Incident - Valid (POST /api/incidents)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+              "const data = pm.response.json();",
+              "pm.collectionVariables.set('incidentId', data.incidentId);",
+              "pm.collectionVariables.set('versionNumber', String(data.versionNumber));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"API gateway 503 spike in eu-west-1\",\n  \"description\": \"Upstream timeout rate exceeded 15% after config rollout.\",\n  \"affectedService\": \"api-gateway\",\n  \"severity\": \"Critical\",\n  \"performedBy\": \"Postman Tester\"\n}"
+        },
+        "url": "{{baseUrl}}/incidents"
+      }
+    },
+    {
+      "name": "4. Create Incident - Invalid (POST /api/incidents -> 400)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"\",\n  \"severity\": \"InvalidSeverity\"\n}"
+        },
+        "url": "{{baseUrl}}/incidents"
+      }
+    },
+    {
+      "name": "5. Retrieve Incidents with Filters (GET /api/incidents)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/incidents?severity=Critical&page=1&limit=10"
+      }
+    },
+    {
+      "name": "6. Incident Details (GET /api/incidents/:id)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/incidents/{{incidentId}}"
+      }
+    },
+    {
+      "name": "7. Assign Engineer - Missing/Invalid ID (PATCH /api/incidents/:id/assign -> 400)",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"assignedEngineer\": \"000000000000000000000000\",\n  \"versionNumber\": {{versionNumber}}\n}"
+        },
+        "url": "{{baseUrl}}/incidents/{{incidentId}}/assign"
+      }
+    },
+    {
+      "name": "8. Assign Engineer - Valid (PATCH /api/incidents/:id/assign)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const data = pm.response.json();",
+              "if (data.versionNumber) pm.collectionVariables.set('versionNumber', String(data.versionNumber));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"assignedEngineer\": \"{{engineerId}}\",\n  \"performedBy\": \"Postman Tester\",\n  \"versionNumber\": {{versionNumber}}\n}"
+        },
+        "url": "{{baseUrl}}/incidents/{{incidentId}}/assign"
+      }
+    },
+    {
+      "name": "9. Invalid Status Transition Open -> Resolved (PATCH /api/incidents/:id/status -> 400)",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"Resolved\",\n  \"resolutionNotes\": \"Attempted skip\",\n  \"versionNumber\": {{versionNumber}}\n}"
+        },
+        "url": "{{baseUrl}}/incidents/{{incidentId}}/status"
+      }
+    },
+    {
+      "name": "10. Update Status Open -> Acknowledged (PATCH /api/incidents/:id/status)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const data = pm.response.json();",
+              "if (data.versionNumber) pm.collectionVariables.set('versionNumber', String(data.versionNumber));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"Acknowledged\",\n  \"performedBy\": \"Postman Tester\",\n  \"versionNumber\": {{versionNumber}}\n}"
+        },
+        "url": "{{baseUrl}}/incidents/{{incidentId}}/status"
+      }
+    },
+    {
+      "name": "11. Simultaneous Update Conflict (PATCH /api/incidents/:id/status -> 409)",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"Investigating\",\n  \"versionNumber\": 1\n}"
+        },
+        "url": "{{baseUrl}}/incidents/{{incidentId}}/status"
+      }
+    },
+    {
+      "name": "12. Edit Incident (PATCH /api/incidents/:id)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const data = pm.response.json();",
+              "if (data.versionNumber) pm.collectionVariables.set('versionNumber', String(data.versionNumber));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"Investigating\",\n  \"performedBy\": \"Postman Tester\",\n  \"versionNumber\": {{versionNumber}}\n}"
+        },
+        "url": "{{baseUrl}}/incidents/{{incidentId}}"
+      }
+    },
+    {
+      "name": "13. Add Investigation Note (POST /api/incidents/:id/notes)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const data = pm.response.json();",
+              "if (data.versionNumber) pm.collectionVariables.set('versionNumber', String(data.versionNumber));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"description\": \"Identified misconfigured upstream timeout in ingress config.\",\n  \"performedBy\": \"Postman Tester\"\n}"
+        },
+        "url": "{{baseUrl}}/incidents/{{incidentId}}/notes"
+      }
+    },
+    {
+      "name": "14. Resolve Without Notes (PATCH /api/incidents/:id/status -> 400)",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"Resolved\",\n  \"versionNumber\": {{versionNumber}}\n}"
+        },
+        "url": "{{baseUrl}}/incidents/{{incidentId}}/status"
+      }
+    },
+    {
+      "name": "15. Analytics Overview (GET /api/analytics/overview)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/analytics/overview"
+      }
+    },
+    {
+      "name": "16. Analytics Trends (GET /api/analytics/trends)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/analytics/trends?days=14"
+      }
+    }
+  ]
+}
