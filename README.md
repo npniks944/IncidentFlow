@@ -81,4 +81,12 @@ cd client && npm run build
 - [Architecture Overview](./docs/ARCHITECTURE.md)
 - [Testing Strategy & Results](./docs/TESTING.md)
 - [Code0 Usage Log](./docs/CODE0_USAGE.md)
+- [3-Minute Demo Script](./docs/DEMO_SCRIPT.md)
 - [Postman Collection](./docs/IncidentFlow.postman_collection.json)
+
+## Known Limitations
+
+- **Authentication & RBAC:** Designed for internal team demonstrations without JWT/OAuth login; `performedBy` is passed by the client.
+- **Search Matching:** `GET /api/incidents?search=` uses regex matching; special regex characters are not escaped.
+- **Timeline Retention:** Embedded `activityTimeline` is capped at the most recent 100 entries per incident to keep BSON documents compact.
+- **Bundle Chunk Size:** Recharts is bundled into the main frontend chunk (`~799 kB` minified) without route-level code splitting.
