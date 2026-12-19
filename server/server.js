@@ -5,6 +5,8 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import connectDB from './config/db.js';
 import healthRoutes from './routes/healthRoutes.js';
+import incidentRoutes from './routes/incidentRoutes.js';
+import engineerRoutes from './routes/engineerRoutes.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -21,6 +23,8 @@ app.use(express.json());
 app.use(morgan('dev'));
 
 app.use('/api/health', healthRoutes);
+app.use('/api/incidents', incidentRoutes);
+app.use('/api/engineers', engineerRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
