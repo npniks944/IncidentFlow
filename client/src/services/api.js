@@ -12,7 +12,9 @@ const request = async (path, options = {}) => {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = Array.isArray(data.errors) ? data.errors.join(', ') : '';
-    throw new Error(detail || data.message || `Request failed (${response.status})`);
+    const err = new Error(detail || data.message || `Request failed (${response.status})`);
+    err.status = response.status;
+    throw err;
   }
   return data;
 };

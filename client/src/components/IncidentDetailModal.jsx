@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { addIncidentNote, deleteIncident, updateIncident } from '../services/api';
+import { addIncidentNote, deleteIncident, fetchIncidentById, updateIncident } from '../services/api';
 
 const SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
 const STATUSES = [
@@ -29,11 +29,31 @@ export default function IncidentDetailModal({
   const [performedBy, setPerformedBy] = useState('On-Call Engineer');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [hasConflict, setHasConflict] = useState(false);
+
+  const handleReloadLatest = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      const latest = await fetchIncidentById(incident.incidentId);
+      setStatus(latest.status);
+      setSeverity(latest.severity);
+      setAssignedEngineer(latest.assignedEngineer?._id || '');
+      setResolutionNotes(latest.resolutionNotes || '');
+      setHasConflict(false);
+      onUpdated(latest);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleSaveChanges = async (e) => {
     e.preventDefault();
     setSaving(true);
     setError('');
+    setHasConflict(false);
     try {
       const updated = await updateIncident(incident.incidentId, {
         status,
@@ -45,6 +65,9 @@ export default function IncidentDetailModal({
       });
       onUpdated(updated);
     } catch (err) {
+      if (err.status === 409) {
+        setHasConflict(true);
+      }
       setError(err.message);
     } finally {
       setSaving(false);
@@ -95,7 +118,16 @@ export default function IncidentDetailModal({
           </button>
         </div>
 
-        {error && <div className="alert-error">{error}</div>}
+        {error && (
+          <div className="alert-error" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+            <span>{error}</span>
+            {hasConflict && (
+              <button type="button" className="btn btn-secondary" onClick={handleReloadLatest} disabled={saving}>
+                Reload Latest
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="detail-grid">
           <div className="detail-main">

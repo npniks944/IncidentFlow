@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import connectDB from '../config/db.js';
 import Engineer from '../models/Engineer.js';
 import Incident from '../models/Incident.js';
+import Counter from '../models/Counter.js';
 import { calculateSlaDeadline } from './slaHelper.js';
 
 const engineersData = [
@@ -365,10 +366,12 @@ const seedDatabase = async () => {
 
     await Incident.deleteMany({});
     await Engineer.deleteMany({});
+    await Counter.deleteMany({});
 
     const insertedEngineers = await Engineer.insertMany(engineersData);
     const incidentsData = buildIncidentDocuments(insertedEngineers);
     const insertedIncidents = await Incident.insertMany(incidentsData);
+    await Counter.create({ _id: 'incidentId', seq: 1000 + insertedIncidents.length });
 
     console.log(
       `Seeded ${insertedEngineers.length} engineers and ${insertedIncidents.length} incidents successfully.`

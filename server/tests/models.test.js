@@ -40,3 +40,19 @@ test('calculateSlaDeadline computes severity-based deadline', () => {
   const expectedMs = start.getTime() + SLA_HOURS_BY_SEVERITY.SEV1 * 60 * 60 * 1000;
   assert.equal(sev1Deadline.getTime(), expectedMs);
 });
+
+test('Incident model rejects invalid incidentId format and invalid timeline action', () => {
+  const incident = new Incident({
+    incidentId: 'BAD-ID',
+    title: 'Valid Title',
+    description: 'Valid description',
+    affectedService: 'auth-service',
+    severity: 'SEV2',
+    slaDeadline: new Date(),
+    activityTimeline: [{ action: 'INVALID_ACTION', description: 'Nope' }],
+  });
+
+  const error = incident.validateSync();
+  assert.ok(error.errors.incidentId);
+  assert.ok(error.errors['activityTimeline.0.action']);
+});

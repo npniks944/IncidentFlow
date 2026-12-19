@@ -34,7 +34,7 @@ test('validateCreateIncident rejects missing required fields', () => {
   assert.ok(res.body.errors.length >= 3);
 });
 
-test('validateUpdateIncident rejects invalid severity and status', () => {
+test('validateUpdateIncident rejects missing versionNumber and invalid severity/status', () => {
   const req = { body: { severity: 'SEV99', status: 'Unknown' } };
   const res = createMockRes();
   let nextCalled = false;
@@ -45,7 +45,7 @@ test('validateUpdateIncident rejects invalid severity and status', () => {
 
   assert.equal(nextCalled, false);
   assert.equal(res.statusCode, 400);
-  assert.equal(res.body.errors.length, 2);
+  assert.equal(res.body.errors.length, 3);
 });
 
 test('validateCreateEngineer passes with valid payload', () => {

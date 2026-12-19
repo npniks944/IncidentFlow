@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import Incident from '../models/Incident.js';
 import Engineer from '../models/Engineer.js';
+import Counter from '../models/Counter.js';
 import { calculateSlaDeadline } from '../utils/slaHelper.js';
 
 const ACKNOWLEDGED_STATUSES = new Set([
@@ -20,28 +21,29 @@ const createHttpError = (statusCode, message) => {
   return err;
 };
 
+const MAX_TIMELINE_ENTRIES = 100;
+
+const capTimeline = (timeline) =>
+  Array.isArray(timeline) ? timeline.slice(-MAX_TIMELINE_ENTRIES) : [];
+
 /**
- * Generates the next sequential Incident ID (e.g. INC-1021).
+ * Atomically generates the next sequential Incident ID (e.g. INC-1001).
  */
 export const generateNextIncidentId = async () => {
-  const latest = await Incident.findOne({ incidentId: /^INC-\d+$/ })
-    .sort({ createdAt: -1 })
-    .select('incidentId')
-    .lean();
-
-  if (!latest) return 'INC-1001';
-
-  const match = latest.incidentId.match(/^INC-(\d+)$/);
-  const nextNum = match ? Number.parseInt(match[1], 10) + 1 : 1001;
-  return `INC-${nextNum}`;
+  const counter = await Counter.findOneAndUpdate(
+    { _id: 'incidentId' },
+    { $inc: { seq: 1 } },
+    { upsert: true, new: true }
+  );
+  return `INC-${counter.seq}`;
 };
 
 const findIncidentByIdentifier = async (identifier) => {
   if (mongoose.Types.ObjectId.isValid(identifier)) {
-    const byId = await Incident.findById(identifier);
+    const byId = await Incident.findOne({ _id: identifier, deleted: { $ne: true } });
     if (byId) return byId;
   }
-  return Incident.findOne({ incidentId: identifier.toUpperCase() });
+  return Incident.findOne({ incidentId: identifier.toUpperCase(), deleted: { $ne: true } });
 };
 
 export const listIncidents = async (query = {}) => {
@@ -58,11 +60,11 @@ export const listIncidents = async (query = {}) => {
     order = 'desc',
   } = query;
 
-  const filter = {};
+  const filter = { deleted: { $ne: true } };
 
   if (severity) filter.severity = severity;
   if (status) filter.status = status;
-  if (affectedService) filter.affectedService = affectedService;
+  if (affectedService) filter.affectedService = affectedService.toLowerCase();
   if (assignedEngineer) filter.assignedEngineer = assignedEngineer;
 
   if (slaBreached === 'true') {
@@ -126,9 +128,13 @@ export const createIncident = async (payload) => {
 
   let engineerDoc = null;
   if (assignedEngineer) {
-    engineerDoc = await Engineer.findById(assignedEngineer).lean();
+    engineerDoc = await Engineer.findOne({
+      _id: assignedEngineer,
+      deleted: { $ne: true },
+      activeStatus: true,
+    }).lean();
     if (!engineerDoc) {
-      throw createHttpError(400, 'Assigned engineer not found');
+      throw createHttpError(400, 'Assigned engineer not found or inactive');
     }
   }
 
@@ -139,7 +145,7 @@ export const createIncident = async (payload) => {
   const timeline = [
     {
       action: 'CREATED',
-      description: `Incident ${incidentId} reported for ${affectedService.trim()} (${severity}).`,
+      description: `Incident ${incidentId} reported for ${affectedService.trim().toLowerCase()} (${severity}).`,
       performedBy,
       timestamp: now,
     },
@@ -158,12 +164,12 @@ export const createIncident = async (payload) => {
     incidentId,
     title: title.trim(),
     description: description.trim(),
-    affectedService: affectedService.trim(),
+    affectedService: affectedService.trim().toLowerCase(),
     severity,
     status: 'Open',
     assignedEngineer: engineerDoc ? engineerDoc._id : null,
     slaDeadline,
-    activityTimeline: timeline,
+    activityTimeline: capTimeline(timeline),
     versionNumber: 1,
   });
 
@@ -171,34 +177,49 @@ export const createIncident = async (payload) => {
   return incident;
 };
 
-export const updateIncident = async (identifier, payload) => {
-  const incident = await findIncidentByIdentifier(identifier);
-  if (!incident) {
-    throw createHttpError(404, `Incident '${identifier}' not found`);
-  }
+const isValidTransition = (from, to) => {
+  if (from === 'Closed') return to === 'Closed';
+  if (from === 'Resolved') return to === 'Resolved' || to === 'Closed';
+  return true;
+};
 
-  if (payload.versionNumber !== undefined && payload.versionNumber !== incident.versionNumber) {
-    throw createHttpError(
-      409,
-      `Version conflict: expected ${incident.versionNumber}, received ${payload.versionNumber}`
-    );
-  }
-
-  const actor = payload.performedBy || 'System';
+/**
+ * Computes the $set field changes and new timeline entries for an update
+ * payload against the current incident state. Returns { $set, timelineEntries }.
+ */
+const computeIncidentChanges = (incident, payload, engineerDoc = null) => {
+  const $set = {};
+  const timelineEntries = [];
   const now = new Date();
 
-  if (payload.title !== undefined) incident.title = payload.title.trim();
-  if (payload.description !== undefined) incident.description = payload.description.trim();
-  if (payload.affectedService !== undefined) incident.affectedService = payload.affectedService.trim();
+  if (payload.title !== undefined) {
+    const title = payload.title.trim();
+    if (title !== incident.title) {
+      $set.title = title;
+    }
+  }
+
+  if (payload.description !== undefined) {
+    const description = payload.description.trim();
+    if (description !== incident.description) {
+      $set.description = description;
+    }
+  }
+
+  if (payload.affectedService !== undefined) {
+    const affectedService = payload.affectedService.trim().toLowerCase();
+    if (affectedService !== incident.affectedService) {
+      $set.affectedService = affectedService;
+    }
+  }
 
   if (payload.severity !== undefined && payload.severity !== incident.severity) {
-    const prevSeverity = incident.severity;
-    incident.severity = payload.severity;
-    incident.slaDeadline = calculateSlaDeadline(payload.severity, incident.createdAt || now);
-    incident.activityTimeline.push({
+    $set.severity = payload.severity;
+    $set.slaDeadline = calculateSlaDeadline(payload.severity, incident.createdAt || now);
+    timelineEntries.push({
       action: 'SEVERITY_UPDATED',
-      description: `Severity changed from ${prevSeverity} to ${payload.severity}. SLA deadline recalculated.`,
-      performedBy: actor,
+      description: `Severity changed from ${incident.severity} to ${payload.severity}. SLA deadline recalculated.`,
+      performedBy: payload.performedBy || 'System',
       timestamp: now,
     });
   }
@@ -207,78 +228,153 @@ export const updateIncident = async (identifier, payload) => {
     const prevId = incident.assignedEngineer ? incident.assignedEngineer.toString() : null;
     if (payload.assignedEngineer === null || payload.assignedEngineer === '') {
       if (prevId !== null) {
-        incident.assignedEngineer = null;
-        incident.activityTimeline.push({
+        $set.assignedEngineer = null;
+        timelineEntries.push({
           action: 'UNASSIGNED',
           description: 'Engineer assignment cleared.',
-          performedBy: actor,
+          performedBy: payload.performedBy || 'System',
           timestamp: now,
         });
       }
     } else if (payload.assignedEngineer !== prevId) {
-      const engineerDoc = await Engineer.findById(payload.assignedEngineer).lean();
-      if (!engineerDoc) {
-        throw createHttpError(400, 'Assigned engineer not found');
-      }
-      incident.assignedEngineer = engineerDoc._id;
-      incident.activityTimeline.push({
+      $set.assignedEngineer = new mongoose.Types.ObjectId(payload.assignedEngineer);
+      timelineEntries.push({
         action: 'ASSIGNED',
-        description: `Assigned to ${engineerDoc.name}.`,
-        performedBy: actor,
+        description: `Assigned to ${engineerDoc ? engineerDoc.name : payload.assignedEngineer}.`,
+        performedBy: payload.performedBy || 'System',
         timestamp: now,
       });
     }
   }
 
   if (payload.resolutionNotes !== undefined) {
-    incident.resolutionNotes = payload.resolutionNotes.trim();
+    const resolutionNotes = payload.resolutionNotes.trim();
+    if (resolutionNotes !== incident.resolutionNotes) {
+      $set.resolutionNotes = resolutionNotes;
+    }
   }
 
   if (payload.status !== undefined && payload.status !== incident.status) {
-    const prevStatus = incident.status;
-    incident.status = payload.status;
+    if (!isValidTransition(incident.status, payload.status)) {
+      throw createHttpError(400, `Illegal status transition from ${incident.status} to ${payload.status}`);
+    }
+    $set.status = payload.status;
 
     if (ACKNOWLEDGED_STATUSES.has(payload.status) && !incident.acknowledgedAt) {
-      incident.acknowledgedAt = now;
+      $set.acknowledgedAt = now;
     }
-
     if (RESOLVED_STATUSES.has(payload.status) && !incident.resolvedAt) {
-      incident.resolvedAt = now;
+      $set.resolvedAt = now;
     } else if (!RESOLVED_STATUSES.has(payload.status) && incident.resolvedAt) {
-      incident.resolvedAt = null;
+      $set.resolvedAt = null;
     }
 
-    incident.activityTimeline.push({
+    timelineEntries.push({
       action: 'STATUS_CHANGED',
-      description: `Status transitioned from ${prevStatus} to ${payload.status}.`,
-      performedBy: actor,
+      description: `Status transitioned from ${incident.status} to ${payload.status}.`,
+      performedBy: payload.performedBy || 'System',
       timestamp: now,
     });
   }
 
-  incident.versionNumber += 1;
-  await incident.save();
-  await incident.populate('assignedEngineer', 'name email department role activeStatus');
-  return incident;
+  return { $set, timelineEntries };
 };
 
-export const addTimelineNote = async (identifier, { description, performedBy = 'Engineer' }) => {
+export const updateIncident = async (identifier, payload) => {
   const incident = await findIncidentByIdentifier(identifier);
   if (!incident) {
     throw createHttpError(404, `Incident '${identifier}' not found`);
   }
 
-  incident.activityTimeline.push({
+  if (payload.versionNumber !== incident.versionNumber) {
+    throw createHttpError(
+      409,
+      `Version conflict: expected ${incident.versionNumber}, received ${payload.versionNumber}`
+    );
+  }
+
+  let engineerDoc = null;
+  if (payload.assignedEngineer !== undefined && payload.assignedEngineer !== null && payload.assignedEngineer !== '') {
+    engineerDoc = await Engineer.findOne({
+      _id: payload.assignedEngineer,
+      deleted: { $ne: true },
+      activeStatus: true,
+    }).lean();
+    if (!engineerDoc) {
+      throw createHttpError(400, 'Assigned engineer not found or inactive');
+    }
+  }
+
+  const { $set, timelineEntries } = computeIncidentChanges(incident, payload, engineerDoc);
+
+  const hasChanges = Object.keys($set).length > 0 || timelineEntries.length > 0;
+  if (!hasChanges) {
+    await incident.populate('assignedEngineer', 'name email department role activeStatus');
+    return incident;
+  }
+
+  const update = {
+    $set,
+    $inc: { versionNumber: 1 },
+  };
+
+  if (timelineEntries.length > 0) {
+    update.$push = {
+      activityTimeline: {
+        $each: timelineEntries,
+        $slice: -MAX_TIMELINE_ENTRIES,
+      },
+    };
+  }
+
+  const result = await Incident.findOneAndUpdate(
+    { _id: incident._id, versionNumber: payload.versionNumber, deleted: { $ne: true } },
+    update,
+    { new: true, runValidators: true }
+  );
+
+  if (!result) {
+    throw createHttpError(409, 'Version conflict: the incident was modified by another user');
+  }
+
+  await result.populate('assignedEngineer', 'name email department role activeStatus');
+  return result;
+};
+
+export const addTimelineNote = async (identifier, { description, performedBy = 'Engineer', performedById = null }) => {
+  const incident = await findIncidentByIdentifier(identifier);
+  if (!incident) {
+    throw createHttpError(404, `Incident '${identifier}' not found`);
+  }
+
+  const entry = {
     action: 'NOTE_ADDED',
     description: description.trim(),
     performedBy,
+    performedById,
     timestamp: new Date(),
-  });
-  incident.versionNumber += 1;
+  };
 
-  await incident.save();
-  await incident.populate('assignedEngineer', 'name email department role activeStatus');
-  return incident;
+  const result = await Incident.findOneAndUpdate(
+    { _id: incident._id, deleted: { $ne: true } },
+    {
+      $push: {
+        activityTimeline: {
+          $each: [entry],
+          $slice: -MAX_TIMELINE_ENTRIES,
+        },
+      },
+      $inc: { versionNumber: 1 },
+    },
+    { new: true, runValidators: true }
+  );
+
+  if (!result) {
+    throw createHttpError(404, `Incident '${identifier}' not found`);
+  }
+
+  await result.populate('assignedEngineer', 'name email department role activeStatus');
+  return result;
 };
 
 export const deleteIncident = async (identifier) => {
@@ -286,7 +382,10 @@ export const deleteIncident = async (identifier) => {
   if (!incident) {
     throw createHttpError(404, `Incident '${identifier}' not found`);
   }
-  await incident.deleteOne();
+  await Incident.updateOne(
+    { _id: incident._id },
+    { $set: { deleted: true }, $inc: { versionNumber: 1 } }
+  );
   return { deletedId: incident.incidentId };
 };
 
@@ -354,7 +453,7 @@ export const computeAnalyticsFromIncidents = (incidents, now = new Date()) => {
 };
 
 export const getIncidentAnalytics = async () => {
-  const incidents = await Incident.find()
+  const incidents = await Incident.find({ deleted: { $ne: true } })
     .select('severity status slaDeadline createdAt acknowledgedAt resolvedAt')
     .lean();
   return computeAnalyticsFromIncidents(incidents);

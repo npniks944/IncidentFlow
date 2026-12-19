@@ -54,8 +54,8 @@ export const validateUpdateIncident = (req, res, next) => {
     errors.push(`Status must be one of: ${VALID_STATUSES.join(', ')}`);
   }
 
-  if (versionNumber !== undefined && (!Number.isInteger(versionNumber) || versionNumber < 1)) {
-    errors.push('versionNumber must be a positive integer');
+  if (!Number.isInteger(versionNumber) || versionNumber < 1) {
+    errors.push('versionNumber is required and must be a positive integer');
   }
 
   if (errors.length > 0) {

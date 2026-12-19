@@ -8,7 +8,7 @@ const createHttpError = (statusCode, message) => {
 };
 
 export const listEngineers = async (query = {}) => {
-  const filter = {};
+  const filter = { deleted: { $ne: true } };
   if (query.activeStatus !== undefined) {
     filter.activeStatus = query.activeStatus === 'true' || query.activeStatus === true;
   }
@@ -16,7 +16,13 @@ export const listEngineers = async (query = {}) => {
   const [engineers, activeIncidentCounts] = await Promise.all([
     Engineer.find(filter).sort({ name: 1 }).lean(),
     Incident.aggregate([
-      { $match: { assignedEngineer: { $ne: null }, status: { $nin: ['Resolved', 'Closed'] } } },
+      {
+        $match: {
+          deleted: { $ne: true },
+          assignedEngineer: { $ne: null },
+          status: { $nin: ['Resolved', 'Closed'] },
+        },
+      },
       { $group: { _id: '$assignedEngineer', activeIncidents: { $sum: 1 } } },
     ]),
   ]);
@@ -32,7 +38,7 @@ export const listEngineers = async (query = {}) => {
 };
 
 export const getEngineerById = async (id) => {
-  const engineer = await Engineer.findById(id).lean();
+  const engineer = await Engineer.findOne({ _id: id, deleted: { $ne: true } }).lean();
   if (!engineer) {
     throw createHttpError(404, `Engineer '${id}' not found`);
   }
@@ -40,7 +46,10 @@ export const getEngineerById = async (id) => {
 };
 
 export const createEngineer = async (payload) => {
-  const existing = await Engineer.findOne({ email: payload.email.trim().toLowerCase() }).lean();
+  const existing = await Engineer.findOne({
+    email: payload.email.trim().toLowerCase(),
+    deleted: { $ne: true },
+  }).lean();
   if (existing) {
     throw createHttpError(409, 'An engineer with this email already exists');
   }
@@ -55,7 +64,7 @@ export const createEngineer = async (payload) => {
 };
 
 export const updateEngineer = async (id, payload) => {
-  const engineer = await Engineer.findById(id);
+  const engineer = await Engineer.findOne({ _id: id, deleted: { $ne: true } });
   if (!engineer) {
     throw createHttpError(404, `Engineer '${id}' not found`);
   }

@@ -1,0 +1,49 @@
+
+> incidentflow-server@1.0.0 test
+> node --test tests/*.test.js
+
+TAP version 13
+# Subtest: Engineer model validates required fields
+ok 1 - Engineer model validates required fields
+  ---
+  duration_ms: 5.6563
+  ...
+# Subtest: Incident model validates required fields and defaults
+ok 2 - Incident model validates required fields and defaults
+  ---
+  duration_ms: 3.4894
+  ...
+# Subtest: calculateSlaDeadline computes severity-based deadline
+ok 3 - calculateSlaDeadline computes severity-based deadline
+  ---
+  duration_ms: 0.3269
+  ...
+# Subtest: validateCreateIncident rejects missing required fields
+ok 4 - validateCreateIncident rejects missing required fields
+  ---
+  duration_ms: 0.6798
+  ...
+# Subtest: validateUpdateIncident rejects invalid severity and status
+ok 5 - validateUpdateIncident rejects invalid severity and status
+  ---
+  duration_ms: 0.1767
+  ...
+# Subtest: validateCreateEngineer passes with valid payload
+ok 6 - validateCreateEngineer passes with valid payload
+  ---
+  duration_ms: 0.1943
+  ...
+# Subtest: computeAnalyticsFromIncidents calculates SLA, MTTA, and MTTR
+ok 7 - computeAnalyticsFromIncidents calculates SLA, MTTA, and MTTR
+  ---
+  duration_ms: 0.2797
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 749.8651
