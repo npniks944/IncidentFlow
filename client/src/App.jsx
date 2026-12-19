@@ -4,189 +4,139 @@ import {
   fetchAnalytics,
   fetchAnalyticsTrends,
   fetchEngineers,
-  fetchIncidents,
 } from './services/api';
-import AnalyticsSummary from './components/AnalyticsSummary';
-import IncidentFilters from './components/IncidentFilters';
-import IncidentTable from './components/IncidentTable';
-import IncidentDetailModal from './components/IncidentDetailModal';
-import ReportIncidentModal from './components/ReportIncidentModal';
+import Sidebar from './components/Sidebar';
+import Navbar from './components/Navbar';
 import EngineerDirectory from './components/EngineerDirectory';
+import DashboardPage from './pages/DashboardPage';
+import IncidentsPage from './pages/IncidentsPage';
+import CreateIncidentPage from './pages/CreateIncidentPage';
+import IncidentDetailsPage from './pages/IncidentDetailsPage';
+
+const PAGE_TITLES = {
+  dashboard: { title: 'Dashboard', subtitle: 'Operational metrics & SLA health' },
+  incidents: { title: 'Incident Management', subtitle: 'Active and resolved incident queue' },
+  create: { title: 'Report Incident', subtitle: 'Create a new operational incident' },
+  details: { title: 'Incident Details', subtitle: 'Triage, assignment, and activity history' },
+  engineers: { title: 'Engineering Roster', subtitle: 'On-call engineers and workload' },
+};
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('incidents');
-  const [health, setHealth] = useState(null);
-  const [backendError, setBackendError] = useState('');
+  const [activePage, setActivePage] = useState('dashboard');
+  const [selectedIncidentId, setSelectedIncidentId] = useState(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  const [incidents, setIncidents] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [health, setHealth] = useState(null);
   const [analytics, setAnalytics] = useState(null);
   const [trends, setTrends] = useState([]);
   const [engineers, setEngineers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const [filters, setFilters] = useState({
-    search: '',
-    severity: '',
-    status: '',
-    slaBreached: '',
-    page: 1,
-    limit: 15,
-  });
-
-  const [selectedIncident, setSelectedIncident] = useState(null);
-  const [showReportModal, setShowReportModal] = useState(false);
-
-  const loadData = useCallback(async () => {
+  const loadGlobalData = useCallback(async () => {
     setLoading(true);
-    setBackendError('');
+    setError('');
     try {
-      const [healthRes, incidentsRes, analyticsRes, trendsRes, engineersRes] = await Promise.all([
+      const [healthRes, analyticsRes, trendsRes, engineersRes] = await Promise.all([
         checkHealth(),
-        fetchIncidents(filters),
         fetchAnalytics(),
         fetchAnalyticsTrends(14),
         fetchEngineers(),
       ]);
       setHealth(healthRes);
-      setIncidents(incidentsRes.items || []);
-      setPagination(incidentsRes.pagination || { page: 1, totalPages: 1, total: 0 });
       setAnalytics(analyticsRes);
       setTrends(trendsRes || []);
       setEngineers(engineersRes || []);
     } catch (err) {
-      setBackendError(err.message || 'Unable to connect to IncidentFlow API');
+      setError(err.message || 'Unable to connect to IncidentFlow API');
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadGlobalData();
+  }, [loadGlobalData, refreshKey]);
 
-  const handleIncidentCreated = () => {
-    setShowReportModal(false);
-    loadData();
+  const triggerRefresh = () => setRefreshKey((k) => k + 1);
+
+  const handleSelectIncident = (inc) => {
+    setSelectedIncidentId(inc.incidentId || inc._id);
+    setActivePage('details');
   };
 
-  const handleIncidentUpdated = (updated) => {
-    setSelectedIncident(updated);
-    loadData();
+  const handleIncidentCreated = (created) => {
+    triggerRefresh();
+    setSelectedIncidentId(created.incidentId);
+    setActivePage('details');
   };
 
-  const handleIncidentDeleted = () => {
-    setSelectedIncident(null);
-    loadData();
-  };
+  const headerInfo = PAGE_TITLES[activePage] || PAGE_TITLES.dashboard;
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand">
-            <span className="brand-dot" />
-            <div>
-              <h1>IncidentFlow</h1>
-              <span className="brand-sub">Operational Incident Management</span>
-            </div>
-          </div>
+    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      <Sidebar
+        activePage={activePage === 'details' ? 'incidents' : activePage}
+        onNavigate={(page) => setActivePage(page)}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
 
-          <nav className="nav-tabs">
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'incidents' ? 'active' : ''}`}
-              onClick={() => setActiveTab('incidents')}
-            >
-              Incidents & Analytics
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === 'engineers' ? 'active' : ''}`}
-              onClick={() => setActiveTab('engineers')}
-            >
-              Engineers ({engineers.length})
-            </button>
-          </nav>
+      <div className="flex-1 flex flex-col min-w-0">
+        <Navbar
+          title={headerInfo.title}
+          subtitle={headerInfo.subtitle}
+          health={health}
+          onOpenMobile={() => setMobileOpen(true)}
+          onCreateIncident={() => setActivePage('create')}
+        />
 
-          <div className="health-badge">
-            {health ? (
-              <span className="health-ok">
-                API: {health.status} · DB: {health.database}
-              </span>
-            ) : (
-              <span className="health-offline">API Offline</span>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <main className="main-content">
-        {backendError && (
-          <div className="alert-error">
-            <strong>Connection issue:</strong> {backendError}. Ensure the Express server and MongoDB are running.
-          </div>
-        )}
-
-        {activeTab === 'incidents' ? (
-          <>
-            <AnalyticsSummary analytics={analytics} trends={trends} />
-            <IncidentFilters
-              filters={filters}
-              onChange={setFilters}
-              onOpenReport={() => setShowReportModal(true)}
-            />
-            <IncidentTable
-              incidents={incidents}
+        <main className="flex-1 p-4 lg:p-8 max-w-7xl w-full mx-auto">
+          {activePage === 'dashboard' && (
+            <DashboardPage
+              analytics={analytics}
+              trends={trends}
+              engineers={engineers}
               loading={loading}
-              onSelectIncident={setSelectedIncident}
+              error={error}
+              onRetry={loadGlobalData}
+              onCreateIncident={() => setActivePage('create')}
+              onSelectIncident={handleSelectIncident}
+              refreshKey={refreshKey}
             />
-            {pagination.totalPages > 1 && (
-              <div className="pagination-bar">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={pagination.page <= 1}
-                  onClick={() => setFilters({ ...filters, page: pagination.page - 1 })}
-                >
-                  Previous
-                </button>
-                <span className="muted">
-                  Page {pagination.page} of {pagination.totalPages} ({pagination.total} total)
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={pagination.page >= pagination.totalPages}
-                  onClick={() => setFilters({ ...filters, page: pagination.page + 1 })}
-                >
-                  Next
-                </button>
-              </div>
-            )}
-          </>
-        ) : (
-          <EngineerDirectory engineers={engineers} onRefresh={loadData} />
-        )}
-      </main>
+          )}
 
-      {showReportModal && (
-        <ReportIncidentModal
-          engineers={engineers}
-          onClose={() => setShowReportModal(false)}
-          onCreated={handleIncidentCreated}
-        />
-      )}
+          {activePage === 'incidents' && (
+            <IncidentsPage
+              engineers={engineers}
+              onSelectIncident={handleSelectIncident}
+              refreshKey={refreshKey}
+            />
+          )}
 
-      {selectedIncident && (
-        <IncidentDetailModal
-          incident={selectedIncident}
-          engineers={engineers}
-          onClose={() => setSelectedIncident(null)}
-          onUpdated={handleIncidentUpdated}
-          onDeleted={handleIncidentDeleted}
-        />
-      )}
+          {activePage === 'create' && (
+            <CreateIncidentPage
+              engineers={engineers}
+              onCreated={handleIncidentCreated}
+              onCancel={() => setActivePage('incidents')}
+            />
+          )}
+
+          {activePage === 'details' && selectedIncidentId && (
+            <IncidentDetailsPage
+              incidentId={selectedIncidentId}
+              engineers={engineers}
+              onBack={() => setActivePage('incidents')}
+              onMutated={triggerRefresh}
+            />
+          )}
+
+          {activePage === 'engineers' && (
+            <EngineerDirectory engineers={engineers} onRefresh={triggerRefresh} />
+          )}
+        </main>
+      </div>
     </div>
   );
 }
